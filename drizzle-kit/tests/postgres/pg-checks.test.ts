@@ -151,7 +151,7 @@ test('alter check constraint', async (t) => {
 		'ALTER TABLE "users" DROP CONSTRAINT "some_check_name", ADD CONSTRAINT "some_check_name" CHECK ("age" > 10);',
 	];
 	expect(st).toStrictEqual(st0);
-	expect(pst).toStrictEqual([]);
+	expect(pst).toStrictEqual(st0);
 });
 
 test('rename + alter multiple check constraints', async (t) => {
@@ -248,7 +248,35 @@ test('alter check value', async () => {
 		'ALTER TABLE "test" DROP CONSTRAINT "some_check", ADD CONSTRAINT "some_check" CHECK ("values" > 100);',
 	];
 	expect(st).toStrictEqual(st0);
-	expect(pst).toStrictEqual([]);
+	expect(pst).toStrictEqual(st0);
+});
+
+test('a check that does not parse gives a warning and the usual statement', async () => {
+	const schema = (condition: string) => ({
+		test: pgTable('test', { age: integer() }, () => [check('age_check', sql.raw(condition))]),
+	});
+
+	const { sqlStatements: st, warnings } = await diff(schema('age > 1'), schema('(age > 2'), []);
+
+	await push({ db, to: schema('age > 1') });
+	// Postgres rejects the text too, so the push only explains the statement.
+	const { sqlStatements: pst, warnings: pushWarnings } = await push({ db, to: schema('(age > 2'), explain: true });
+
+	const st0 = ['ALTER TABLE "test" DROP CONSTRAINT "age_check", ADD CONSTRAINT "age_check" CHECK ((age > 2);'];
+	expect(st).toStrictEqual(st0);
+	expect(pst).toStrictEqual(st0);
+	const warnings0 = [{
+		entityType: 'checks',
+		schema: 'public',
+		table: 'test',
+		name: 'age_check',
+		field: 'value',
+		text: '(age > 2',
+		message: 'syntax error at end of input',
+		offset: 8,
+	}];
+	expect(warnings).toStrictEqual(warnings0);
+	expect(pushWarnings).toStrictEqual(warnings0);
 });
 
 // https://github.com/drizzle-team/drizzle-orm/issues/6010

@@ -1,3 +1,5 @@
+import type { SqlParseWarning } from '../../dialects/postgres/diff';
+
 type TableName = { schema?: string; name: string };
 
 export const nameWithRename = (before: string, after: string) => {
@@ -59,4 +61,21 @@ export const changeColumnTypeWarning = (column: string, table: string, from: str
 export const dropReferencedPrimaryKeyWarning = (table: string, columns: string[]) => {
 	const columnNames = columns.join(', ');
 	return `You are trying to drop primary key from ${table} (${columnNames}), but there is an existing reference on this column. You must either add a UNIQUE constraint to (${columnNames}) or drop the foreign key constraint that references this column.`;
+};
+
+const entityLabels: Record<SqlParseWarning['entityType'], string> = {
+	columns: 'column',
+	indexes: 'index',
+	checks: 'check',
+	policies: 'policy',
+};
+
+export const sqlParseWarning = (warning: SqlParseWarning) => {
+	const { entityType, schema, table, name, field, text, message, offset } = warning;
+	const entity = [schema, table, name].join('.');
+	const place = offset === null ? '' : ` (character ${offset + 1} of the text)`;
+	return `The SQL text in the field "${field}" of the ${entityLabels[entityType]} "${entity}" could not be parsed.
+The error is: ${message}${place}.
+The text is: ${text}
+The text was compared as plain text, so push can repeat the same statement on every run. If Postgres accepts this text, please report it at https://github.com/drizzle-team/drizzle-orm/issues.`;
 };

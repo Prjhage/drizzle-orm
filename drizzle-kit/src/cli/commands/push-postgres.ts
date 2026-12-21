@@ -2,7 +2,7 @@ import chalk from 'chalk';
 import { render } from 'hanji';
 import { extractPostgresExisting } from '../../dialects/drizzle';
 import { interimToDDL } from '../../dialects/postgres/ddl';
-import { ddlDiff } from '../../dialects/postgres/diff';
+import { ddlDiff, type SqlParseWarning } from '../../dialects/postgres/diff';
 import { fromDrizzleSchema } from '../../dialects/postgres/drizzle';
 import type { SchemaSource } from '../../dialects/postgres/drizzle';
 import { unsupportedProcedureKey } from '../../dialects/postgres/procedures/model';
@@ -16,6 +16,7 @@ import type { HintsHandler } from '../hints';
 import { concurrentlyResolver, resolverOf } from '../prompts';
 import { Select } from '../selector-ui';
 import type { EntitiesFilterConfig } from '../validations/common';
+import { withStyle } from '../validations/outputs';
 import type { PostgresCredentials } from '../validations/postgres';
 import {
 	EmptyProgressView,
@@ -32,8 +33,14 @@ import {
 	dropSchemaWarning,
 	dropTableWarning,
 	dropViewWarning,
+	sqlParseWarning,
 	tableNamesBeforeRenames,
 } from './warnings';
+
+export const printParseWarnings = (warnings: SqlParseWarning[]) => {
+	if (warnings.length === 0) return;
+	humanLog(warnings.map((it) => withStyle.errorWarning(sqlParseWarning(it))).join('\n\n'));
+};
 
 export const handle = async (
 	schemaSource: SchemaSource,
@@ -104,7 +111,7 @@ export const handle = async (
 	}
 
 	// const blanks = new Set<string>();
-	const { sqlStatements, statements: jsonStatements, groupedStatements } = await ddlDiff(
+	const { sqlStatements, statements: jsonStatements, groupedStatements, warnings: parseWarnings } = await ddlDiff(
 		ddl1,
 		ddl2,
 		resolverOf(hints),
@@ -118,6 +125,8 @@ export const handle = async (
 	if (hints.hasMissingHints()) {
 		return hints.toResponse();
 	}
+
+	printParseWarnings(parseWarnings);
 
 	if (sqlStatements.length === 0) {
 		if (!json) {

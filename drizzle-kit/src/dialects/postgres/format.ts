@@ -2,6 +2,7 @@
 // the diff, the schema loader, the footprints and the `up` conversion from format 8. `withStateKeyNames` keeps
 // the primary key names that the database has when `up` converts a drizzle-kit 0.x snapshot.
 
+import { sqlParseWarning } from '../../cli/commands/warnings';
 import { postgresSchemaError, postgresSchemaWarning } from '../../cli/views';
 import { convertMigrations } from '../../migrations/convert';
 import type { DeltaFormat } from '../../migrations/delta-format';
@@ -34,16 +35,11 @@ export const postgresFormat: DeltaFormat<PostgresDDL, JsonStatement> = {
 	fromEntities,
 	validate: validateSnapshot,
 	footprintsOf,
-	diff: async (from, to, resolverOf, { metadata, keepGeneratedNames, concurrentlyResolver } = {}) =>
-		(await import('./diff')).ddlDiff(
-			from,
-			to,
-			resolverOf,
-			'default',
-			metadata,
-			keepGeneratedNames,
-			concurrentlyResolver,
-		),
+	diff: async (from, to, resolverOf, { metadata, keepGeneratedNames, concurrentlyResolver } = {}) => {
+		const { ddlDiff } = await import('./diff');
+		const result = await ddlDiff(from, to, resolverOf, 'default', metadata, keepGeneratedNames, concurrentlyResolver);
+		return { ...result, warnings: result.warnings.map(sqlParseWarning) };
+	},
 	loadSchema: async (filenames, schemaSource) => {
 		const { prepareFromSchemaFiles } = await import('./drizzle');
 		const { stateOfSchema } = await import('./serializer');

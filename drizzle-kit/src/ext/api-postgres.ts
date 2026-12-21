@@ -83,6 +83,7 @@ export const generateMigration = async (
 	const { randomUUID } = await import('crypto');
 	const { resolverOf } = await import('../cli/prompts');
 	const { runWithApiHints } = await import('../cli/hints');
+	const { printParseWarnings } = await import('../cli/commands/push-postgres');
 	const { ddlDiff } = await import('../dialects/postgres/diff');
 	const { fromJson } = await import('../dialects/postgres/convertor');
 	const { footprintsOf } = await import('../dialects/postgres/commutativity');
@@ -99,7 +100,7 @@ export const generateMigration = async (
 	const parentIds = leafIds.filter((it) => it !== originUUID);
 	const to = fromEntities(upState(cur).snapshot.ddl);
 
-	return runWithApiHints(options?.hints ?? [], async (hints) => {
+	const { parseWarnings, ...result } = await runWithApiHints(options?.hints ?? [], async (hints) => {
 		// `ddlDiff` changes `to`. The base snapshot stores the changed `to`, because its auto-named constraints then
 		// have the names that the SQL leaves in the database.
 		const diff = await ddlDiff(
@@ -124,8 +125,10 @@ export const generateMigration = async (
 				deltas: diff.deltas,
 			}
 			: { type: 'base', ...header, prevIds: [originUUID], footprints: [], ddl: to.entities.list() };
-		return { sqlStatements, snapshot, hints: hints.resolvedHints };
+		return { sqlStatements, snapshot, hints: hints.resolvedHints, parseWarnings: diff.warnings };
 	}, options?.interactive);
+	printParseWarnings(parseWarnings);
+	return result;
 };
 
 export const pushSchema = async (
@@ -143,7 +146,7 @@ export const pushSchema = async (
 	const { runWithApiHints } = await import('../cli/hints');
 	const { fromDatabaseForDrizzle } = await import('src/dialects/postgres/introspect');
 	const { fromDrizzleSchema, fromExports } = await import('../dialects/postgres/drizzle');
-	const { suggestions } = await import('../cli/commands/push-postgres');
+	const { printParseWarnings, suggestions } = await import('../cli/commands/push-postgres');
 	const { extractPostgresExisting } = await import('../dialects/drizzle');
 	const { ddlDiff } = await import('../dialects/postgres/diff');
 	const { sql } = await import('drizzle-orm');
@@ -183,8 +186,8 @@ export const pushSchema = async (
 
 	// With `interactive`, the data loss checks do not ask for confirmations. They return `warnings`, and the caller
 	// shows them before it calls `apply`.
-	const { sqlStatements, warnings, hints } = await runWithApiHints(options?.hints ?? [], async (userHints) => {
-		const { sqlStatements, statements } = await ddlDiff(
+	const result = await runWithApiHints(options?.hints ?? [], async (userHints) => {
+		const { sqlStatements, statements, warnings: parseWarnings } = await ddlDiff(
 			from,
 			to,
 			resolverOf(userHints),
@@ -196,8 +199,10 @@ export const pushSchema = async (
 		const warnings = await suggestions(db, statements, userHints);
 		userHints.throwIfMissingHints();
 
-		return { sqlStatements, warnings, hints: userHints.resolvedHints };
+		return { sqlStatements, warnings, hints: userHints.resolvedHints, parseWarnings };
 	}, options?.interactive);
+	const { sqlStatements, warnings, hints, parseWarnings } = result;
+	printParseWarnings(parseWarnings);
 
 	return {
 		sqlStatements,
