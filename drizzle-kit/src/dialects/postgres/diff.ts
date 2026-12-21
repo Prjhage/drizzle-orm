@@ -4,13 +4,21 @@ import { trimChar } from '../../utils';
 import { mockResolver } from '../../utils/mocks';
 import { diffStringArrays } from '../../utils/sequence-matcher';
 import { type Delta, delta, diff, type FieldOf, type SameSql } from '../dialect';
-import { columnsOfCheck, dependencyReader } from '../grammar';
+import { dependencyReader } from '../grammar';
 import { entityDiffer, preserveEntityNames, sortCreateViews } from '../utils';
 import type { SchemaMetadata } from '../utils';
 import { fromJson } from './convertor';
 import type { Column, DiffEntities, ForeignKey, Index, PostgresDDL, PostgresEntities, View } from './ddl';
 import { createDDL, tablesFromDDL } from './ddl';
-import { defaults, defaultsCommutative, isSerialType, parseIndexExpressionsForPush, typeTextOf } from './grammar';
+import {
+	columnsOfCheck,
+	defaults,
+	defaultsCommutative,
+	isSerialType,
+	namesOfText,
+	parseIndexExpressionsForPush,
+	typeTextOf,
+} from './grammar';
 import { type NameStep, orderByFreedNames, relationName, renamesAndMoves } from './rename-order';
 import { isSameAst, type SqlParseError } from './sql-compare';
 import type { JsonAlterCheck, JsonAlterPrimaryKey, JsonRecreateIndex, JsonStatement } from './statements';
@@ -247,7 +255,7 @@ export const ddlDiff = async (
 		};
 	};
 
-	const dependencies = dependencyReader(ddl2);
+	const dependencies = dependencyReader(ddl2, namesOfText);
 	const createIndex = (index: Index) =>
 		prepareStatement('create_index', { index, dependencies: dependencies.ofIndex(index) });
 
