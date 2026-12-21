@@ -42,3 +42,15 @@ export function canonicalTime(text: string): string {
 	const withDate = `2000-01-01 ${text}`;
 	return momentOf(withDate) === null ? text : canonicalMoment(withDate);
 }
+
+/**
+ * True for two spellings of one date or time. A text without a time zone matches the same date and time in any time
+ * zone, because Postgres adds the time zone of the session. For example, `2026-01-01` matches `2026-01-01 00:00:00+00`.
+ */
+export function isSameMoment(left: string, right: string): boolean {
+	const first = momentOf(left);
+	const second = momentOf(right);
+	if (first === null || second === null) return false;
+	if (first.instant !== null && second.instant !== null) return first.instant === second.instant;
+	return first.fields === second.fields;
+}

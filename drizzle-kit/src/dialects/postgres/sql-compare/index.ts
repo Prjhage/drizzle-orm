@@ -1,22 +1,26 @@
 import {
 	type AstDefinition,
 	type AstNode,
+	parse,
 	parseAst,
 	type ParsedAst,
 	rewrite,
+	type SchemaDescription,
 	type TypeName,
 	utils,
 } from 'open-grammar/postgres/query';
-import { serializeNode } from './equality';
+import { isSameQueryTree, serializeNode } from './equality';
 import { type ExpressionContext, expressionRules, tableOfAddedAlias } from './expression-rules';
 import { canonicalLiteral } from './literals';
 import { isSameType, parseTypeName } from './types';
+import { resolveViewQuery } from './view-query';
 
-// Postgres does not keep the text of an expression. It writes a new text from the stored tree, and this
-// text has another form than the schema. The function here compares the two texts by meaning, in these steps:
+// Postgres does not keep the text of an expression or a view. It writes a new text from the stored tree, and this
+// text has another form than the schema. The functions here compare the two texts by meaning, in these steps:
 // 1. Parse both texts.
-// 2. Rewrite both trees to one form (`expression-rules.ts`).
-// 3. Compare the trees without their positions (`equality.ts`).
+// 2. For the query of a view, resolve the names (`view-query.ts`).
+// 3. Rewrite both trees to one form (`expression-rules.ts`).
+// 4. Compare the trees without their positions (`equality.ts`).
 
 /** A text that the parser cannot read. */
 export interface SqlParseError {
@@ -36,6 +40,13 @@ export interface SameAstOptions {
 	readonly table?: string;
 	/** The new names of renamed columns of the table, by old name. Postgres renames a column in the expressions that use it. */
 	readonly renamedColumns?: Readonly<Record<string, string>>;
+	/** Gets each of the two texts that does not parse. */
+	readonly onParseError?: (error: SqlParseError) => void;
+}
+
+export interface SameQueryOptions {
+	/** The tables of the database with their columns in order. It gives the columns of `*` and the table of a column without a qualifier. */
+	readonly schema?: SchemaDescription;
 	/** Gets each of the two texts that does not parse. */
 	readonly onParseError?: (error: SqlParseError) => void;
 }
@@ -123,4 +134,31 @@ export function isSameAst(
 		return serializeNode(type === null ? tree : withoutCastToOwner(tree, type));
 	};
 	return keyOf(leftAst) === keyOf(rightAst);
+}
+
+/**
+ * True if the two queries mean the same, for example the query of a view as the schema has it and as `pg_get_viewdef`
+ * gives it. The result is null, which means that the comparison cannot tell, if a text has a syntax error or is no
+ * single query, or if the schema description does not say what a name means.
+ *
+ * @example
+ * isSameQuery('select * from users', 'SELECT id, name FROM users', { schema }); // true
+ * isSameQuery('select id from users where id > 1', 'SELECT id FROM users WHERE id > 2'); // false
+ * isSameQuery('select * from users', 'SELECT id FROM users'); // null
+ */
+export function isSameQuery(left: string, right: string, options: SameQueryOptions = {}): boolean | null {
+	/** The tree of a query in the form for the comparison, or null if the function cannot build this form. */
+	const treeOf = (source: string): AstNode | null => {
+		const statement = readAst(source, parse, options.onParseError);
+		if (!statement || statement.kind === 'createView' || statement.kind === 'createMaterializedView') {
+			return null;
+		}
+		const query = resolveViewQuery(statement, options.schema);
+		if (query === null) return null;
+		return comparableTree(query, { table: undefined, columnTypes: new Map(), renamedColumns: new Map() });
+	};
+	const leftTree = treeOf(left);
+	const rightTree = treeOf(right);
+	if (leftTree === null || rightTree === null) return null;
+	return isSameQueryTree(leftTree, rightTree);
 }
