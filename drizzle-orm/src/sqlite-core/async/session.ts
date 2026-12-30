@@ -126,6 +126,11 @@ export abstract class SQLiteAsyncSession<
 		super(dialect);
 	}
 
+	/** @internal */
+	runMigrationStatement(statement: SQL): void {
+		this.run(statement);
+	}
+
 	abstract override prepareQuery(
 		query: Query,
 		mode: 'arrays' | 'objects' | 'raw',

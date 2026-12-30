@@ -15,7 +15,7 @@ export function sqliteSyncMigrationRunner(
 		atomically: atomically ?? ((statements: SQL[]) => {
 			session.run(sql`BEGIN`);
 			try {
-				for (const statement of statements) session.run(statement);
+				for (const statement of statements) session.runMigrationStatement(statement);
 				session.run(sql`COMMIT`);
 			} catch (e) {
 				try {

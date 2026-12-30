@@ -4,7 +4,7 @@ import { DrizzleQueryError } from '~/errors.ts';
 import type { Logger } from '~/logger.ts';
 import { NoopLogger } from '~/logger.ts';
 import type { AnyRelations } from '~/relations.ts';
-import { type Query, sql } from '~/sql/sql.ts';
+import { type Query, type SQL, sql } from '~/sql/sql.ts';
 import {
 	SQLiteAsyncPreparedQuery,
 	type SQLiteAsyncPreparedQueryConfig as PreparedQueryConfigBase,
@@ -40,6 +40,23 @@ export class NodeSQLiteSession<TRelations extends AnyRelations>
 	) {
 		super(dialect, 'sync');
 		this.logger = options.logger ?? new NoopLogger();
+	}
+
+	override runMigrationStatement(statement: SQL): void {
+		const query = this.dialect.sqlToQuery(statement);
+		// Keep parameter binding for migration journal entries.
+		if (query.params.length) {
+			this.prepareQuery(query, 'raw', false, 'run').run();
+			return;
+		}
+
+		// DatabaseSync.prepare() only compiles the first statement in a migration chunk.
+		this.logger.logQuery(query.sql, query.params);
+		try {
+			this.client.exec(query.sql);
+		} catch (e) {
+			throw new DrizzleQueryError(query.sql, this.options.paramsInErrors ? query.params : undefined, e as Error);
+		}
 	}
 
 	prepareQuery<T extends Omit<PreparedQueryConfig, 'run'>>(
